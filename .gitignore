@@ -1,0 +1,88 @@
+# .gitignore para proyecto Unity — va en la raíz (junto a Assets/, Packages/, ProjectSettings/)
+# Fuente: https://github.com/github/gitignore/blob/main/Unity.gitignore
+
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+
+# Respaldo local y salidas reproducibles de verificacion
+/_Backups/
+/_ArchivoLocal/
+/_Backup_*/
+# Paquetes historicos de instalacion: no forman parte del proyecto activo
+/FrankaVR_Software_Final_v*/
+/FrankaVR_v4*/
+/FrankaVR_V6_*/
+/_VerificacionMejoras/
+/Verificacion/*.log
+/Verificacion/**/*.log
+/Verificacion/logcat*.txt
+/Verificacion/Capturas/
+/Verificacion/Resultados_prueba/
+
+# Intermedios de build Android y recuperacion automatica de escenas de Unity
+/.utmp/
+/[Aa]ssets/_Recovery/
+/[Aa]ssets/_Recovery.meta
+
+# Capturas de memoria y grabaciones (pesan mucho)
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# Plugin autogenerado de JetBrains Rider
+/[Aa]ssets/Plugins/Editor/JetBrains*
+
+# Cache de Visual Studio / Gradle
+.vs/
+.gradle/
+
+# Archivos de solución/proyecto autogenerados
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.slnx
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Meta files autogenerados
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# Reporte de crash
+sysinfo.txt
+
+# Builds
+*.apk
+*.aab
+*.unitypackage
+*.app
+
+# Crashlytics
+crashlytics-build.properties
+
+# Addressables empaquetados
+/[Aa]ssets/[Aa]ddressable[Aa]ssets[Dd]ata/*/*.bin*
+
+# StreamingAssets autogenerados de Android
+/[Aa]ssets/[Ss]treamingAssets/aa.meta
+/[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# Generados por el paquete de Performance Testing al compilar
+Assets/Resources/PerformanceTestRun*.json
+Assets/Resources/PerformanceTestRun*.json.meta

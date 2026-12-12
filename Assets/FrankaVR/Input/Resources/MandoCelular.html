@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#141E32">
+<meta name="mobile-web-app-capable" content="yes">
+<title>FrankaVR · Mando</title>
+<!-- Mando celular de FrankaVR. Lo sirve la app Unity (PhoneControllerServer.cs) en el puerto 8080.
+     Estilo y manejo de toques tomados del modo Actuador del HMI de la CAVE (Drive "Cave Nov 2026").
+     Manda la misma linea CTL que el mando ESP32 (Hardware/GUIA_HARDWARE_MANDO.md). -->
+<style>
+  :root {
+    --fondo: #141E32; --fondo2: #283246; --panel: #1E2A44; --panel2: #18233A; --borde: #2B3A57;
+    --texto: #EAF0FA; --tenue: #9FB3D1; --tenue2: #6F84A6;
+    --azul: #64B4FF; --verde: #46B464; --verdeT: #7FD99A;
+    --amarillo: #E8C547; --amarilloT: #F3DB85; --rojo: #E5675C; --rojoT: #F4A39B;
+    --naranja: #F0A04B; --naranjaT: #F7C27E;
+    --mono: ui-monospace, "SF Mono", Consolas, "Roboto Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { background: var(--fondo); color: var(--texto); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+         touch-action: none; display: flex; flex-direction: column;
+         padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  button { font-family: inherit; }
+
+  .cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .marca { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--tenue); }
+  .conexion { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+  .conexion .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--rojo); }
+  .conexion.ok .punto { background: var(--verde); box-shadow: 0 0 8px var(--verde); }
+  .conexion.ok { color: var(--verdeT); } .conexion.mal { color: var(--rojoT); }
+  .etiqueta { border: 1px solid var(--borde); background: var(--panel2); color: var(--tenue); border-radius: 10px;
+              padding: 6px 10px; font-size: 12px; }
+  #aviso { font-size: 13px; color: var(--naranjaT); min-height: 18px; margin: 4px 0; }
+
+  .zona { flex: 1; min-height: 0; display: grid; gap: 8px 14px; align-items: center; justify-items: center;
+          grid-template-columns: 1fr auto; grid-template-rows: 1fr auto auto;
+          grid-template-areas: "palanca palanca" "principal incl" "extra extra"; }
+  .g-palanca { grid-area: palanca; } .g-principal { grid-area: principal; } .g-extra { grid-area: extra; } .g-incl { grid-area: incl; }
+
+  /* Inclinación de la torcha (IMU virtual) */
+  .cruz { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; }
+  .cruz .tecla { font-size: 20px; border-radius: 12px; }
+  .cruz .ar { grid-area: 1 / 2; } .cruz .ab { grid-area: 3 / 2; } .cruz .iz { grid-area: 2 / 1; } .cruz .de { grid-area: 2 / 3; }
+  .cruz .centro { grid-area: 2 / 2; font-size: 10.5px; }
+  #b-giro.activo { background: var(--verde); color: #0E1A2E; }
+  #incl-lectura { font-family: var(--mono); font-size: 11px; color: var(--tenue2); }
+  .grupo { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .grupo-nombre { font-size: 12px; color: var(--tenue); letter-spacing: .06em; text-transform: uppercase; }
+
+  /* Palanca analógica */
+  #pad { position: relative; width: min(62vw, 46vh, 240px); aspect-ratio: 1; border-radius: 50%;
+         background: radial-gradient(circle, var(--panel) 0%, var(--panel2) 70%); border: 2px solid var(--borde); touch-action: none; }
+  #pad::before, #pad::after { content: ""; position: absolute; background: var(--borde); }
+  #pad::before { left: 50%; top: 12%; bottom: 12%; width: 2px; transform: translateX(-1px); }
+  #pad::after { top: 50%; left: 12%; right: 12%; height: 2px; transform: translateY(-1px); }
+  #perilla { position: absolute; left: 50%; top: 50%; width: 38%; aspect-ratio: 1; border-radius: 50%; z-index: 1;
+             transform: translate(-50%, -50%); background: var(--azul); box-shadow: 0 4px 14px #0008; transition: transform .08s; }
+  #pad.on #perilla { transition: none; }
+  #pad.altura { border-color: var(--amarillo); }
+  #pad.altura #perilla { background: var(--amarillo); }
+  .palanca-pie { display: flex; gap: 8px; align-items: center; }
+  #lectura { font-family: var(--mono); font-size: 12px; color: var(--tenue2); min-width: 108px; text-align: center; }
+
+  .tecla { border: none; border-radius: 14px; background: var(--panel); color: var(--texto); font-size: 15px; font-weight: 700;
+           touch-action: none; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           line-height: 1.1; position: relative; overflow: hidden; }
+  .tecla small { font-size: 10.5px; font-weight: 500; opacity: .75; margin-top: 2px; }
+  .tecla.on { background: var(--azul); color: #0E1A2E; }
+  #gatillo { width: min(78vw, 330px); height: 76px; border-radius: 18px; font-size: 20px; background: #4A2420; color: var(--rojoT); }
+  #gatillo.on { background: var(--rojo); color: #0E1A2E; }
+  .acciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(78vw, 330px); }
+  .acciones .tecla { height: 58px; }
+  #b-acercar { background: #1E4A30; color: #9BE7B2; } #b-acercar.on { background: var(--verde); color: #0E1A2E; }
+  #b-ok { background: #23406A; color: #A9D4FF; }
+  .extra { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(78vw, 330px); }
+  .extra .tecla { height: 44px; font-size: 12.5px; border-radius: 12px; }
+  #b-altura.activo { background: var(--amarillo); color: #0E1A2E; }
+  #b-borrar { color: var(--rojoT); }
+  .tecla .carga { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: var(--rojo); }
+  .tecla.cargando .carga { width: 100%; transition: width .9s linear; }
+
+  /* Horizontal: palanca a la izquierda, gatillo y acciones a la derecha */
+  #pad { width: min(56vw, 34vh, 230px); }
+  #gatillo { width: min(58vw, 330px); }
+  .g-principal .acciones { width: min(58vw, 330px); }
+  @media (orientation: landscape) {
+    .zona { grid-template-columns: auto auto 1fr; grid-template-rows: 1fr auto;
+            grid-template-areas: "palanca incl principal" "palanca incl extra"; }
+    #pad { width: min(34vw, 62vh, 250px); }
+    #gatillo, .g-principal .acciones, .extra { width: min(38vw, 330px); }
+    #gatillo { height: 64px; }
+    .acciones .tecla { height: 50px; }
+    .extra .tecla { height: 40px; }
+  }
+
+  #ayuda { position: fixed; inset: 0; z-index: 5; background: #0B1222EE; display: none; overflow-y: auto; padding: 18px; touch-action: pan-y; }
+  #ayuda.visible { display: block; }
+  #ayuda h2 { margin: 0 0 8px; font-size: 18px; }
+  #ayuda table { border-collapse: collapse; font-size: 13.5px; width: 100%; max-width: 640px; }
+  #ayuda td { border-bottom: 1px solid var(--borde); padding: 6px 4px; vertical-align: top; }
+  #ayuda td:first-child { font-weight: 700; white-space: nowrap; color: var(--azul); padding-right: 10px; }
+  #ayuda p { font-size: 13px; color: var(--tenue); max-width: 640px; }
+</style>
+</head>
+<body>
+<div class="cab">
+  <div>
+    <div class="marca">FrankaVR · Mando celular</div>
+    <div class="conexion mal" id="con"><span class="punto"></span><span id="con-txt">Conectando…</span></div>
+  </div>
+  <div style="display:flex; gap:6px">
+    <button type="button" class="etiqueta" id="b-pantalla">Pantalla completa</button>
+    <button type="button" class="etiqueta" id="b-ayuda">?</button>
+  </div>
+</div>
+<div id="aviso" role="status"></div>
+
+<div class="zona">
+  <div class="grupo g-palanca"><span class="grupo-nombre" id="palanca-nombre">Mover torcha</span>
+    <div id="pad" aria-label="Palanca"><div id="perilla"></div></div>
+    <div class="palanca-pie"><span id="lectura">x 0.00 · y 0.00</span></div>
+  </div>
+
+  <div class="grupo g-incl"><span class="grupo-nombre">Inclinar torcha</span>
+    <div class="cruz">
+      <button class="tecla ar" type="button" data-incl="adelante" aria-label="Inclinar hacia adelante">▲</button>
+      <button class="tecla iz" type="button" data-incl="izquierda" aria-label="Inclinar a la izquierda">◀</button>
+      <button class="tecla centro" type="button" id="b-giro">GIRO</button>
+      <button class="tecla de" type="button" data-incl="derecha" aria-label="Inclinar a la derecha">▶</button>
+      <button class="tecla ab" type="button" data-incl="atras" aria-label="Inclinar hacia atrás">▼</button>
+    </div>
+    <span id="incl-lectura">sin inclinar</span>
+  </div>
+
+  <div class="grupo g-principal">
+    <button class="tecla" type="button" id="gatillo" data-nivel="gatillo">GATILLO<small>mantener: grabar</small></button>
+    <div class="acciones">
+      <button class="tecla" type="button" id="b-acercar" data-pulso="acercar">ACERCAR<small>ir al inicio</small></button>
+      <button class="tecla" type="button" id="b-retirar" data-pulso="retirar">RETIRAR<small>alejar / abortar</small></button>
+      <button class="tecla" type="button" id="b-ok" data-pulso="ok">OK<small>elegir / ejecutar</small></button>
+      <button class="tecla" type="button" id="b-deshacer" data-pulso="deshacer">DESHACER<small>último tramo</small></button>
+    </div>
+  </div>
+
+  <div class="grupo g-extra">
+    <div class="extra">
+      <button class="tecla" type="button" id="b-altura">ALTURA<small>palanca ↕</small></button>
+      <button class="tecla" type="button" id="b-vista" data-pulso="vista">VISTA</button>
+      <button class="tecla" type="button" id="b-calibrar" data-pulso="calibrar">RECENTRAR<small>volver al inicio</small></button>
+      <button class="tecla" type="button" id="b-borrar" data-largo="borrar">BORRAR<small>mantener</small><span class="carga"></span></button>
+    </div>
+  </div>
+</div>
+
+<div id="ayuda" role="dialog" aria-label="Ayuda">
+  <h2>Mando celular de FrankaVR</h2>
+  <table>
+    <tr><td>Palanca</td><td>Mueve la torcha (derecha y adelante según la vista). Grabando: avanza sobre la junta, más palanca = más rápido. En MOVERSE: camina.</td></tr>
+    <tr><td>ALTURA</td><td>Activado (amarillo): la palanca arriba/abajo sube y baja la torcha (grabando: distancia a la pieza).</td></tr>
+    <tr><td>GATILLO</td><td>Mantener para grabar la trayectoria (como Espacio). Al soltar se corta.</td></tr>
+    <tr><td>ACERCAR</td><td>La torcha va sola al inicio de la junta.</td></tr>
+    <tr><td>RETIRAR</td><td>Aleja la torcha de la pieza; durante la ejecución, aborta.</td></tr>
+    <tr><td>OK</td><td>Activa el botón que se está mirando con los lentes; si no se mira ninguno y hay trayectoria, ejecuta el programa.</td></tr>
+    <tr><td>DESHACER</td><td>Borra el último tramo grabado.</td></tr>
+    <tr><td>BORRAR</td><td>Mantener 1 s: borra toda la trayectoria.</td></tr>
+    <tr><td>VISTA</td><td>Cambia el punto de vista.</td></tr>
+    <tr><td>RECENTRAR</td><td>El robot vuelve a la posición inicial del juego con la torcha vertical (sube, se traslada en alto y baja). También recentra la vista del Cardboard y toma la inclinación actual del celular como cero. Mover la palanca o el gatillo corta la vuelta.</td></tr>
+    <tr><td>Inclinar ▲▼◀▶</td><td>Mantener: la torcha se inclina hacia adelante/atrás (ángulo de avance) o a los lados (ángulo de trabajo), según la vista.</td></tr>
+    <tr><td>GIRO</td><td>La torcha copia la inclinación del celular, agarrado parado en horizontal (pantalla hacia vos). Inclinar la parte de arriba hacia adelante = ▲; girarlo como un volante hacia la derecha = ▶. Necesita la versión segura (https://…:8443).</td></tr>
+  </table>
+  <p>Este celular y el de los lentes tienen que estar en la misma red Wi-Fi (o uno compartiendo internet al otro). Si se cierra o apaga esta página, el robot suelta el gatillo y se queda quieto en 0,35 s.</p>
+  <button type="button" class="etiqueta" id="b-cerrar-ayuda">Cerrar</button>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const PERIODO_MS = 40;        // ~25 envíos por segundo (la app suelta todo tras 0,35 s sin datos)
+const ESPERA_MS = 1500;       // un envío colgado (Wi-Fi inestable) no frena los siguientes
+const SIN_PC_MS = 2000;
+const PULSO_MS = 180;         // como el firmware del ESP32: cada acción se mantiene ~150 ms
+const LARGO_MS = 900;         // BORRAR: mantener apretado
+
+const M = { x: 0, y: 0, gatillo: false, altura: false, pulsos: {}, enviando: false, ultimoOk: 0, ultimoEnvio: 0, motivo: "" };
+
+function vibrar(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+
+// ---------- Línea CTL (idéntica a FrankaVR_Mando.ino) ----------
+function pulso(nombre) {
+  const p = M.pulsos[nombre];
+  if (!p) return 0;
+  // Se mantiene PULSO_MS y al menos 2 envíos, para que un paquete perdido no la borre.
+  if (Date.now() - p.desde < PULSO_MS || p.envios < 2) { p.envios++; return 1; }
+  delete M.pulsos[nombre];
+  return 0;
+}
+function lineaCTL() {
+  const f = (v) => (Math.round(v * 100) / 100).toFixed(2);
+  const q4 = (v) => v.toFixed(4);
+  const q = I.q;
+  const campos = [f(M.x), f(M.y), M.gatillo ? 1 : 0, pulso("acercar"), pulso("retirar"), pulso("ok"), pulso("deshacer"),
+                  pulso("borrar"), M.altura ? 1 : 0, pulso("calibrar"), pulso("vista"),
+                  I.activa && Date.now() >= I.pausaHasta ? 1 : 0, q4(q[0]), q4(q[1]), q4(q[2]), q4(q[3])];
+  return "CTL," + campos.join(",");
+}
+
+// ---------- Inclinación: IMU virtual ----------
+// La línea CTL lleva un cuaternión "ya en ejes Unity" (x derecha, y arriba, z adelante), igual que la
+// IMU del ESP32. HandControllerInput toma la orientación del primer paquete con imu=1 (o la de
+// RECENTRAR) como cero y aplica a la torcha solo el giro desde ahí: no hay saltos.
+// Cuaterniones como [w, x, y, z].
+const I = { q: [1, 0, 0, 0], activa: false, botones: new Set(), giro: false, ref: null, ultimo: 0, sensor: null, pausaHasta: 0 };
+const VEL_GRADOS_S = 60;      // velocidad de inclinación con los botones
+const LIMITE_GRADOS = 60;     // con los botones no se pasa de esto (evita vueltas raras en la app)
+function qMul(a, b) {
+  return [a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3],
+          a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2],
+          a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1],
+          a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0]];
+}
+function qInv(a) { return [a[0], -a[1], -a[2], -a[3]]; }
+function qNorm(a) { const m = Math.hypot(a[0], a[1], a[2], a[3]) || 1; return a.map((v) => v / m); }
+function qEje(x, y, z, grados) { const h = grados * Math.PI / 360, s = Math.sin(h); return [Math.cos(h), x * s, y * s, z * s]; }
+function qAngulo(a) { return 2 * Math.acos(Math.min(1, Math.abs(a[0]))) * 180 / Math.PI; }
+// Recorta el giro a un maximo conservando el eje. La app no inclina la torcha mas de 65 grados
+// desde la vertical: sin recortar, seguir girando el celular no movia nada y al volver la torcha
+// daba un salto. Recortado, el giro del celular y el de la torcha van siempre juntos.
+function qLimite(a, grados) {
+  const q = qNorm(a), ang = qAngulo(q);
+  if (ang <= grados) return q;
+  const s = Math.hypot(q[1], q[2], q[3]);
+  if (s < 1e-6) return q;
+  const signo = q[0] < 0 ? -1 : 1, h = grados * Math.PI / 360, k = Math.sin(h) / s;
+  return [Math.cos(h), signo * q[1] * k, signo * q[2] * k, signo * q[3] * k];
+}
+
+function pasoBotones(dt) {
+  if (I.giro || I.botones.size === 0) return;
+  const g = VEL_GRADOS_S * dt;
+  // Giros en ejes del mundo (vista): adelante = la parte de arriba se va hacia adelante (Rx+),
+  // derecha = la parte de arriba se va a la derecha (Rz-, Unity es de mano izquierda).
+  let r = [1, 0, 0, 0];
+  if (I.botones.has("adelante")) r = qMul(qEje(1, 0, 0, g), r);
+  if (I.botones.has("atras")) r = qMul(qEje(1, 0, 0, -g), r);
+  if (I.botones.has("derecha")) r = qMul(qEje(0, 0, 1, -g), r);
+  if (I.botones.has("izquierda")) r = qMul(qEje(0, 0, 1, g), r);
+  const nuevo = qNorm(qMul(r, I.q));
+  if (qAngulo(nuevo) <= LIMITE_GRADOS) I.q = nuevo;
+}
+
+// Giroscopio: orientación del celular relativa a la de referencia, en ejes de la pantalla
+// (x derecha, y arriba, z hacia el usuario; mano derecha) y pasada a Unity (z adelante; mano izquierda).
+function qDesdeEuler(alpha, beta, gamma) {   // W3C DeviceOrientation (Z-X'-Y'')
+  const d = Math.PI / 360, x = beta * d, y = gamma * d, z = alpha * d;
+  const cX = Math.cos(x), cY = Math.cos(y), cZ = Math.cos(z), sX = Math.sin(x), sY = Math.sin(y), sZ = Math.sin(z);
+  return [cX*cY*cZ - sX*sY*sZ, sX*cY*cZ - cX*sY*sZ, cX*sY*cZ + sX*cY*sZ, cX*cY*sZ + sX*sY*cZ];
+}
+function anguloPantalla() {
+  const a = (screen.orientation && typeof screen.orientation.angle === "number") ? screen.orientation.angle : (window.orientation || 0);
+  return ((a % 360) + 360) % 360;
+}
+function nuevaOrientacionCelular(qDispositivo) {
+  // Igual que DeviceOrientationControls de three.js: de ejes del aparato a ejes de la pantalla.
+  const qPantalla = qMul(qDispositivo, qEje(0, 0, 1, -anguloPantalla()));
+  if (!I.ref) I.ref = qPantalla;
+  const rel = qNorm(qMul(qInv(I.ref), qPantalla));
+  // Celular parado (pantalla hacia el usuario): pantalla x derecha, y arriba, z hacia el usuario
+  // -> Unity (x derecha, y arriba, z adelante; mano izquierda): espejo en z (w, -x, -y, z).
+  I.q = qLimite([rel[0], -rel[1], -rel[2], rel[3]], LIMITE_GRADOS);
+  I.ultimo = Date.now();
+}
+function alOrientar(ev) {
+  if (ev.alpha === null || ev.beta === null || ev.gamma === null) return;
+  nuevaOrientacionCelular(qDesdeEuler(ev.alpha, ev.beta, ev.gamma));
+}
+async function prenderGiro() {
+  if (!window.isSecureContext) {
+    // La app sirve la misma página por HTTPS (certificado propio): el navegador avisa una vez y se acepta.
+    const puerto = M.https || 8443;
+    const segura = "https://" + location.hostname + ":" + puerto + "/";
+    $("aviso").innerHTML = "GIRO necesita la versión segura: <a style='color:var(--azul)' href='" + segura + "'>" + segura +
+      "</a>. El navegador avisa que «no es privada»: tocá <b>Mostrar detalles › visitar este sitio web</b> (iPhone) o <b>Configuración avanzada › Acceder</b> (Android).";
+    return false;
+  }
+  try {
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      if (await DeviceOrientationEvent.requestPermission() !== "granted") throw new Error("permiso denegado");
+    }
+    I.ref = null; I.ultimo = 0;
+    if ("RelativeOrientationSensor" in window) {
+      try {
+        const s = new RelativeOrientationSensor({ frequency: 60, referenceFrame: "device" });
+        s.addEventListener("reading", () => { const v = s.quaternion; nuevaOrientacionCelular([v[3], v[0], v[1], v[2]]); });
+        s.addEventListener("error", () => { s.stop(); I.sensor = null; window.addEventListener("deviceorientation", alOrientar); });
+        s.start(); I.sensor = s;
+      } catch (e) { window.addEventListener("deviceorientation", alOrientar); }
+    } else window.addEventListener("deviceorientation", alOrientar);
+    setTimeout(() => {
+      if (!I.giro || I.ultimo) return;
+      I.giro = false; apagarGiro(); $("b-giro").classList.remove("activo");
+      $("aviso").textContent = "El celular no manda datos del giroscopio. Usá las flechas.";
+    }, 1500);
+    return true;
+  } catch (e) {
+    $("aviso").textContent = "No se pudo usar el giroscopio: " + e.message;
+    return false;
+  }
+}
+function apagarGiro() {
+  window.removeEventListener("deviceorientation", alOrientar);
+  if (I.sensor) { try { I.sensor.stop(); } catch (e) {} I.sensor = null; }
+}
+function recentrarInclinacion() {
+  // La app recalibra con la misma línea (campo calibrar): la torcha no salta.
+  I.q = [1, 0, 0, 0]; I.ref = null;
+}
+function pintarInclinacion() {
+  const a = qAngulo(I.q);
+  $("incl-lectura").textContent = !I.activa ? "sin inclinar" : (I.giro ? "giro · " : "") + a.toFixed(0) + "° desde el inicio";
+}
+let ultimoPaso = performance.now();
+setInterval(() => {
+  const ahora = performance.now();
+  pasoBotones(Math.min(0.1, (ahora - ultimoPaso) / 1000));
+  ultimoPaso = ahora;
+  pintarInclinacion();
+}, 20);
+
+async function enviar() {
+  if (M.enviando) return;
+  M.enviando = true; M.ultimoEnvio = Date.now();
+  const corte = new AbortController();
+  const reloj = setTimeout(() => corte.abort(), ESPERA_MS);
+  try {
+    const r = await fetch("/mando", { method: "POST", headers: { "Content-Type": "text/plain" }, body: lineaCTL(), signal: corte.signal, cache: "no-store" });
+    const d = await r.json();
+    M.ultimoOk = Date.now();
+    M.motivo = d.ok ? "" : (d.motivo || "rechazado");
+    M.estado = d.estado || "";
+    M.https = d.https || 0;
+  } catch (e) { /* se reintenta en el próximo envío */ }
+  clearTimeout(reloj);
+  M.enviando = false;
+  pintarConexion();
+}
+
+function pintarConexion() {
+  const ok = M.ultimoOk > 0 && Date.now() - M.ultimoOk < SIN_PC_MS;
+  $("con").className = "conexion " + (ok && !M.motivo ? "ok" : "mal");
+  $("con-txt").textContent = !ok ? (M.ultimoOk ? "Sin respuesta de la app · revisá el Wi-Fi" : "Conectando…")
+                           : M.motivo ? "Rechazado: " + M.motivo
+                           : "Conectado" + (M.estado ? " · " + M.estado : "");
+}
+
+// En segundo plano no se manda nada: la app suelta el mando a los 0,35 s y otro celular puede tomarlo.
+setInterval(() => { if (!document.hidden && Date.now() - M.ultimoEnvio >= PERIODO_MS) enviar(); pintarConexion(); }, 20);
+
+// ---------- Palanca analógica ----------
+const pad = $("pad"), perilla = $("perilla");
+let dedoPad = null;
+function moverPerilla(cx, cy) {
+  const r = pad.getBoundingClientRect();
+  const radio = r.width / 2;
+  let dx = (cx - (r.left + radio)) / (radio * 0.8);
+  let dy = (cy - (r.top + radio)) / (radio * 0.8);
+  const m = Math.hypot(dx, dy);
+  if (m > 1) { dx /= m; dy /= m; }
+  M.x = dx; M.y = -dy;   // adelante (arriba en la pantalla) es positivo
+  perilla.style.transform = `translate(calc(-50% + ${dx * radio * 0.8}px), calc(-50% + ${dy * radio * 0.8}px))`;
+  $("lectura").textContent = `x ${M.x.toFixed(2)} · y ${M.y.toFixed(2)}`;
+}
+function soltarPerilla() {
+  dedoPad = null; M.x = 0; M.y = 0;
+  pad.classList.remove("on");
+  perilla.style.transform = "translate(-50%, -50%)";
+  $("lectura").textContent = "x 0.00 · y 0.00";
+  enviar();
+}
+pad.addEventListener("pointerdown", (ev) => {
+  ev.preventDefault();
+  if (dedoPad !== null) return;
+  dedoPad = ev.pointerId;
+  try { pad.setPointerCapture(ev.pointerId); } catch (e) {}
+  pad.classList.add("on");
+  moverPerilla(ev.clientX, ev.clientY);
+  enviar();
+});
+pad.addEventListener("pointermove", (ev) => { if (ev.pointerId === dedoPad) { ev.preventDefault(); moverPerilla(ev.clientX, ev.clientY); } });
+for (const tipo of ["pointerup", "pointercancel", "lostpointercapture"])
+  pad.addEventListener(tipo, (ev) => { if (ev.pointerId === dedoPad) soltarPerilla(); });
+
+// ---------- Botones ----------
+function boton(t, alApretar, alSoltar) {
+  const apretar = (ev) => {
+    ev.preventDefault();
+    if (t._dedo !== undefined && t._dedo !== null) return;
+    t._dedo = ev.pointerId;
+    try { t.setPointerCapture(ev.pointerId); } catch (e) {}
+    t.classList.add("on"); vibrar(12);
+    alApretar();
+    enviar();
+  };
+  const soltar = (ev) => {
+    if (ev.pointerId !== t._dedo) return;
+    ev.preventDefault();
+    t._dedo = null; t.classList.remove("on");
+    if (alSoltar) alSoltar();
+    enviar();
+  };
+  t.addEventListener("pointerdown", apretar);
+  t.addEventListener("pointerup", soltar);
+  t.addEventListener("pointercancel", soltar);
+  t.addEventListener("lostpointercapture", soltar);
+  t.addEventListener("contextmenu", (ev) => ev.preventDefault());
+}
+boton($("gatillo"), () => { M.gatillo = true; }, () => { M.gatillo = false; });
+document.querySelectorAll("[data-pulso]").forEach((t) => boton(t, () => {
+  // RECENTRAR: la inclinación vuelve a cero en el MISMO paquete que pide calibrar (si no, la torcha salta).
+  if (t.dataset.pulso === "calibrar") {
+    recentrarInclinacion();
+    // Además el robot vuelve a la pose inicial del juego (sube, traslada en alto y baja).
+    fetch("/inicio", { method: "POST", cache: "no-store" }).catch(() => {});
+  }
+  M.pulsos[t.dataset.pulso] = { desde: Date.now(), envios: 0 };
+}));
+document.querySelectorAll("[data-largo]").forEach((t) => {
+  let reloj = null;
+  boton(t, () => {
+    t.classList.add("cargando");
+    reloj = setTimeout(() => { M.pulsos[t.dataset.largo] = { desde: Date.now(), envios: 0 }; vibrar([30, 40, 30]); t.classList.remove("cargando"); }, LARGO_MS);
+  }, () => { clearTimeout(reloj); t.classList.remove("cargando"); });
+});
+$("b-altura").addEventListener("pointerdown", (ev) => {
+  ev.preventDefault();
+  M.altura = !M.altura; vibrar(12);
+  $("b-altura").classList.toggle("activo", M.altura);
+  pad.classList.toggle("altura", M.altura);
+  $("palanca-nombre").textContent = M.altura ? "Subir / bajar torcha" : "Mover torcha";
+  enviar();
+});
+
+document.querySelectorAll("[data-incl]").forEach((t) => boton(t,
+  () => { if (I.giro) return; I.activa = true; I.botones.add(t.dataset.incl); },
+  () => { I.botones.delete(t.dataset.incl); }));
+// "click" y no "pointerdown": Safari (iPhone) solo deja pedir el permiso del giroscopio en un toque completo.
+$("b-giro").addEventListener("pointerdown", (ev) => ev.preventDefault());
+$("b-giro").addEventListener("click", async (ev) => {
+  ev.preventDefault(); vibrar(12);
+  if (I.giro) { I.giro = false; apagarGiro(); $("b-giro").classList.remove("activo"); return; }
+  if (await prenderGiro()) {
+    I.giro = true; I.activa = true; I.botones.clear();
+    $("b-giro").classList.add("activo");
+    // Arranca desde la torcha actual: unos paquetes con imu=0 hacen que la app tome la próxima
+    // orientación como cero (sin recentrar el Cardboard, que haría el campo calibrar).
+    recentrarInclinacion();
+    I.pausaHasta = Date.now() + 150;
+  }
+});
+
+// Si la página pasa a segundo plano: soltar todo (la app además corta a los 0,35 s).
+function soltarTodo() {
+  I.botones.clear();
+  M.gatillo = false; M.x = 0; M.y = 0; M.pulsos = {};
+  document.querySelectorAll(".tecla.on").forEach((t) => { t.classList.remove("on"); t._dedo = null; });
+  soltarPerilla();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) soltarTodo(); });
+window.addEventListener("blur", soltarTodo);
+window.addEventListener("pagehide", soltarTodo);
+
+// ---------- Pantalla completa y ayuda ----------
+$("b-pantalla").addEventListener("click", async () => {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape").catch(() => {});
+    } else await document.exitFullscreen();
+  } catch (e) { $("aviso").textContent = "Este navegador no permite pantalla completa."; }
+});
+$("b-ayuda").addEventListener("click", () => $("ayuda").classList.add("visible"));
+$("b-cerrar-ayuda").addEventListener("click", () => $("ayuda").classList.remove("visible"));
+document.addEventListener("gesturestart", (ev) => ev.preventDefault());
+</script>
+</body>
+</html>
